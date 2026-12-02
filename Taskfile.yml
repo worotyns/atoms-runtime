@@ -1,0 +1,204 @@
+version: '3'
+
+dotenv:
+  - .env
+
+vars:
+  RPC_URL: '{{.RPC_URL | default "http://127.0.0.1:8787/rpc"}}'
+  TOKEN: '{{.ATOMS_RUNTIME_TOKEN | default "atoms-local-dev"}}'
+
+tasks:
+  default:
+    desc: List available commands
+    cmds:
+      - task --list
+
+  dev:
+    desc: Run the atoms-runtime control plane
+    cmds:
+      - deno task dev
+
+  test:
+    desc: Run tests
+    cmds:
+      - deno task test
+
+  health:
+    desc: Check the control plane
+    cmds:
+      - curl -sS http://127.0.0.1:8787/health | jq .
+
+  rpc:
+    desc: 'Raw RPC: task rpc METHOD=create ARGS={"name":"x","prompt":"y"}'
+    vars:
+      METHOD: '{{.METHOD | default "list"}}'
+      ARGS: '{{.ARGS | default "{}"}}'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg method '{{.METHOD}}' --argjson args '{{.ARGS}}' \
+              '{service:"runtime",method:$method,args:$args}')" | jq .
+
+  create:
+    desc: 'Create an app: task create NAME=taxcalc PROMPT="..."'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg name '{{.NAME}}' --arg prompt '{{.PROMPT}}' \
+              '{service:"runtime",method:"create",args:{name:$name,prompt:$prompt}}')" | jq .
+
+  iterate:
+    desc: 'Create the next version: task iterate APP=taxcalc PROMPT="..."'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --arg prompt '{{.PROMPT}}' \
+              '{service:"runtime",method:"iterate",args:{app:$app,prompt:$prompt}}')" | jq .
+
+  wait:
+    desc: 'Wait for a version: task wait APP=taxcalc VERSION=1'
+    cmds:
+      - |
+          for i in $(seq 1 300); do
+            out="$(curl -sS '{{.RPC_URL}}' \
+              -H 'authorization: Bearer {{.TOKEN}}' \
+              -H 'content-type: application/json' \
+              -d "$(jq -nc --arg app '{{.APP}}' --argjson version '{{.VERSION}}' \
+                '{service:"runtime",method:"version",args:{app:$app,version:$version}}')")"
+            status="$(echo "$out" | jq -r '.result.status // .error.code // "unknown"')"
+            active="$(echo "$out" | jq -r '.result.active // false')"
+            echo "$out" | jq -c '.result // .error | {version,status,ready,deployed,active,error}'
+            if [ "$status" = "ready" ] && [ "$active" = "true" ]; then exit 0; fi
+            if [ "$status" = "failed" ]; then echo "$out" | jq .; exit 1; fi
+            sleep 2
+          done
+          echo "Timed out waiting for version" >&2
+          exit 1
+
+  usage:
+    desc: 'LLM cost/tokens/interfaces: task usage [ARGS={"app":"taxcalc"}]'
+    vars:
+      ARGS: '{{.ARGS | default "{}"}}'
+    cmds:
+      - task: rpc
+        vars:
+          METHOD: usage
+          ARGS: '{{.ARGS}}'
+
+  download:
+    desc: 'Download a debug bundle: task download APP=taxcalc [OUT=file.zip]'
+    cmds:
+      - |
+          curl -fSL 'http://127.0.0.1:8787/apps/{{.APP}}/download' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -o '{{.OUT | default (printf "%s-bundle.zip" .APP)}}'
+          ls -lh '{{.OUT | default (printf "%s-bundle.zip" .APP)}}'
+
+  apps:
+    desc: List apps
+    cmds:
+      - task: rpc
+        vars:
+          METHOD: list
+
+  app:
+    desc: 'Show app: task app APP=taxcalc'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' \
+              '{service:"runtime",method:"get",args:{app:$app}}')" | jq .
+
+  versions:
+    desc: 'List versions: task versions APP=taxcalc'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' \
+              '{service:"runtime",method:"versions",args:{app:$app}}')" | jq .
+
+  version:
+    desc: 'Show version: task version APP=taxcalc VERSION=1'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --argjson version '{{.VERSION}}' \
+              --argjson includeFiles '{{.FILES | default "false"}}' \
+              '{service:"runtime",method:"version",args:{app:$app,version:$version,includeFiles:$includeFiles}}')" | jq .
+
+  call:
+    desc: 'Call app method: task call APP=taxcalc METHOD=calculateNet ARGS={"netCents":200000,"rate":23}'
+    vars:
+      VERSION_JSON: '{{.VERSION | default "null"}}'
+      ARGS: '{{.ARGS | default "{}"}}'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --arg method '{{.METHOD}}' \
+              --argjson args '{{.ARGS}}' --argjson version '{{.VERSION_JSON}}' \
+              '{service:"runtime",method:"call",args:({app:$app,method:$method,args:$args} + (if $version == null then {} else {version:$version} end))}')" | jq .
+
+  deploy:
+    desc: 'Deploy a version: task deploy APP=taxcalc VERSION=1'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --argjson version '{{.VERSION}}' \
+              '{service:"runtime",method:"deploy",args:{app:$app,version:$version}}')" | jq .
+
+  rollback:
+    desc: 'Rollback: task rollback APP=taxcalc'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' \
+              '{service:"runtime",method:"rollback",args:{app:$app}}')" | jq .
+
+  fork:
+    desc: 'Fork: task fork APP=taxcalc NEW=taxcalc-eu'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --arg newName '{{.NEW}}' \
+              '{service:"runtime",method:"fork",args:{app:$app,newName:$newName}}')" | jq .
+
+  logs:
+    desc: 'Logs: task logs APP=taxcalc [VERSION=1]'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' \
+              --argjson version '{{.VERSION | default "null"}}' \
+              '{service:"runtime",method:"logs",args:({app:$app} + (if $version == null then {} else {version:$version} end))}')" | jq .
+
+  stop:
+    desc: 'Stop app containers: task stop APP=taxcalc'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' \
+              '{service:"runtime",method:"stop",args:{app:$app}}')" | jq .

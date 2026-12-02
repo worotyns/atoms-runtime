@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>atoms-runtime</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0c0e;
+        --fg: #d7d7d7;
+        --dim: #777;
+        --line: #26282d;
+        --accent: #9ef01a;
+        --warn: #ffb86b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      main { max-width: 820px; margin: 0 auto; padding: 48px 20px 80px; }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.02em; }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: var(--dim);
+        margin: 40px 0 10px;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 6px;
+      }
+      p { margin: 10px 0; }
+      pre {
+        background: #111317;
+        border: 1px solid var(--line);
+        padding: 14px;
+        overflow-x: auto;
+        color: #c9c9c9;
+      }
+      code { color: var(--accent); }
+      ul { padding-left: 20px; }
+      li { margin: 5px 0; }
+      .dim { color: var(--dim); }
+      .warn { color: var(--warn); }
+      .tag { color: var(--dim); }
+      hr { border: 0; border-top: 1px solid var(--line); margin: 34px 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>atoms-runtime</h1>
+      <p class="dim">
+        natural language -&gt; a small versioned Deno app -&gt; a container.
+        data stays as atoms on disk.
+      </p>
+
+      <pre>task create NAME=taxcalc PROMPT="tax calculator for poland"
+task wait APP=taxcalc VERSION=1
+task call APP=taxcalc METHOD=calculateNet ARGS='{"netCents":200000,"rate":23}'</pre>
+
+      <p>
+        No SQL. No ORM. No UI builder. The generated app is a single
+        <code>mod.ts</code> that imports only <code>atoms</code>, stores JSON
+        documents under <code>/data</code>, and exposes <code>/health</code> +
+        <code>/rpc</code>. The runtime builds it with Podman, health-checks it,
+        and proxies calls through one HTTP control plane.
+      </p>
+
+      <h2>what it is for</h2>
+      <ul>
+        <li>tiny internal tools and calculators</li>
+        <li>CRUD apps over a handful of document types</li>
+        <li>scheduled jobs: reminders, invoices, daily interest</li>
+        <li>agent tools: every service method becomes an MCP tool</li>
+        <li>micro-SaaS where each atom is a small service</li>
+        <li>versioned experiments: v1 stays callable while v2 is built</li>
+      </ul>
+
+      <h2>what it is not for</h2>
+      <ul>
+        <li>analytics, reporting, joins, BI</li>
+        <li>high-concurrency OLTP</li>
+        <li>large datasets and complex queries</li>
+        <li>rich frontends and design systems</li>
+        <li>untrusted arbitrary code without a real sandbox</li>
+        <li>exactly-once distributed transactions</li>
+      </ul>
+
+      <h2>shape</h2>
+      <pre>data/
+  control/                 runtime atoms: app, versions, deployments
+  apps/&lt;app&gt;/data/         /data volume for the app container
+  builds/&lt;app&gt;/&lt;version&gt;/  materialized build context
+
+import { createFs } from "atoms";
+import { createHttpHandler, defineService } from "atoms/app";
+
+const store = createFs("/data");
+const service = defineService({ name: "app", methods: { ... } });
+Deno.serve({ port: 8000 }, createHttpHandler({ services: [service] }));</pre>
+
+      <h2>control plane</h2>
+      <pre>POST /rpc   create, iterate, get, versions, version, call,
+            deploy, rollback, fork, logs, stop, usage
+POST /mcp   tools from the same methods
+GET  /health
+GET  /apps/:app/download</pre>
+
+      <p class="warn">
+        local only: bind to 127.0.0.1, use a bearer token, and do not expose
+        the container runtime socket to generated apps.
+      </p>
+
+      <hr>
+      <p class="dim">
+        <span class="tag">status:</span> prototype. useful for small things,
+        dangerous for big claims.
+      </p>
+    </main>
+  </body>
+</html>

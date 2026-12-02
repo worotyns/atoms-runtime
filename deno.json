@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "lib": ["dom", "es2022", "deno.ns"],
+    "strict": true
+  },
+  "fmt": {
+    "useTabs": false,
+    "lineWidth": 80,
+    "indentWidth": 2,
+    "semiColons": true,
+    "singleQuote": true
+  },
+  "lint": {
+    "rules": {
+      "tags": ["recommended"]
+    }
+  },
+  "tasks": {
+    "check": "deno check mod.ts",
+    "test": "deno test -A",
+    "dev": "deno run -A --env-file=.env mod.ts"
+  },
+  "imports": {
+    "asserts": "https://deno.land/std@0.210.0/assert/mod.ts",
+    "atoms": "https://raw.githubusercontent.com/worotyns/atoms/a57faf2d3a9e5a8e9ea47d1350892284d86b7323/mod.ts",
+    "atoms/app": "https://raw.githubusercontent.com/worotyns/atoms/a57faf2d3a9e5a8e9ea47d1350892284d86b7323/app/mod.ts",
+    "atoms/stream": "https://raw.githubusercontent.com/worotyns/atoms/a57faf2d3a9e5a8e9ea47d1350892284d86b7323/stream/mod.ts"
+  }
+}
