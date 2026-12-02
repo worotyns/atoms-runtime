@@ -4,7 +4,8 @@ Generate small Deno apps with an LLM, version them, build them with
 Podman/Docker and run each version in an isolated container. The apps use only
 [`atoms`](https://github.com/worotyns/atoms) for persistence and HTTP/RPC.
 
-No CLI. The control plane is an HTTP server; use `curl`.
+The control plane is an HTTP server. The `Taskfile.yml` wraps the curl calls;
+raw JSON-RPC is still available. A small landing page lives in `site/`.
 
 ## Requirements
 
