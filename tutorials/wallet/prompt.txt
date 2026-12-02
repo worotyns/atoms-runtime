@@ -1,0 +1,34 @@
+Build a small multi-wallet API on atoms. Show native objects and immutable
+ledger entries.
+
+DATA
+- Wallet: owner (string), currency (string, default PLN), balanceCents (integer),
+  createdAt (Date), updatedAt (Date).
+- Entry: walletId (string), kind ('deposit','withdraw','transfer_in','transfer_out'),
+  amountCents (positive integer), memo (string), createdAt (Date).
+  Persist one Entry per money movement; entries are append-only.
+
+METHODS
+1. createWallet({ owner, currency? }) -> Wallet
+2. getWallet({ walletId }) -> Wallet
+3. listWallets({ owner? }) -> Wallet[]
+4. deposit({ walletId, amountCents, memo? }) -> { wallet, entry }
+5. withdraw({ walletId, amountCents, memo? }) -> { wallet, entry }
+   - reject insufficient funds.
+6. transfer({ fromWalletId, toWalletId, amountCents, memo? }) ->
+   { from, to, entries }
+   - validate both wallets, positive amount, different wallets, sufficient funds.
+   - update both balances and persist two entries.
+7. history({ walletId, limit?, offset? }) ->
+   { walletId, total, limit, offset, items }
+   - entries sorted createdAt DESC; items include kind, amountCents, memo, createdAt.
+8. summary({ walletId }) -> { walletId, balanceCents, entries }
+
+RULES
+- Money is integer cents. No floats.
+- Use atoms identity for wallet references; do not invent a second id.
+- Keep reads bounded: no full-collection scan inside deposit/withdraw loops.
+- Use collection.update(walletId, patch) or a callback for balance updates.
+- Validate all inputs and reject unknown fields.
+- No UI. Single service named "app". Use createFs('/data'),
+  createHttpHandler and Deno.serve on port 8000.

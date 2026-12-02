@@ -16,6 +16,8 @@ export class RuntimeApp extends Atom<RuntimeApp> {
   public latestVersion = 0;
   public activeVersion?: number;
   public forkedFrom?: string;
+  public sourceVersion?: number;
+  public dataMode?: 'copy' | 'empty' | 'none';
   public createdAt: Date = new Date();
   public updatedAt: Date = new Date();
 
@@ -38,6 +40,8 @@ export class RuntimeAppVersion extends Atom<RuntimeAppVersion> {
   public image?: string;
   public error?: string;
   public parentVersion?: number;
+  public sourceApp?: string;
+  public sourceVersion?: number;
   public usage?: {
     promptTokens?: number;
     completionTokens?: number;

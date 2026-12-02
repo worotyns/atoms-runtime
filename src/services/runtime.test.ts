@@ -1,4 +1,4 @@
-import { assert, assertEquals } from 'asserts';
+import { assert, assertEquals, assertRejects } from 'asserts';
 import { createFs } from 'atoms';
 import { createRpcRouter } from 'atoms/app';
 import { Config } from '../config.ts';
@@ -227,12 +227,57 @@ Deno.test('runtime service queues, builds, calls and forks apps', async () => {
     assertEquals(rolledBack.app.activeVersion, 1);
     assertEquals(containers.runs.length, 3);
 
-    const forked = await call<{ app: { name: string }; versions: number }>(
-      'fork',
-      { app: 'notes', newName: 'notes-fork' },
+    await Deno.writeTextFile(
+      `${directory}/apps/notes/data/marker.txt`,
+      'production data',
     );
+
+    const forked = await call<{
+      app: { name: string; sourceVersion: number; dataMode: string };
+      versions: number;
+    }>('fork', {
+      app: 'notes',
+      name: 'notes-fork',
+      fromVersion: 2,
+      data: 'copy',
+    });
     assertEquals(forked.app.name, 'notes-fork');
+    assertEquals(forked.app.sourceVersion, 2);
+    assertEquals(forked.app.dataMode, 'copy');
     assertEquals(forked.versions, 2);
+    assertEquals(
+      await Deno.readTextFile(
+        `${directory}/apps/notes-fork/data/marker.txt`,
+      ),
+      'production data',
+    );
+
+    const emptyFork = await call<{ app: { name: string } }>('fork', {
+      app: 'notes',
+      name: 'notes-empty',
+      data: 'empty',
+    });
+    assertEquals(emptyFork.app.name, 'notes-empty');
+    await assertRejects(
+      () => Deno.stat(`${directory}/apps/notes-empty/data/marker.txt`),
+      Deno.errors.NotFound,
+    );
+
+    const promoted = await call<{
+      status: string;
+      version: { version: number };
+    }>('promote', { app: 'notes', fork: 'notes-fork' });
+    assertEquals(promoted.status, 'queued');
+    assertEquals(promoted.version.version, 3);
+    await waitReady('notes', 3);
+
+    const promotedActive = await call<{ app: { activeVersion: number } }>(
+      'get',
+      {
+        app: 'notes',
+      },
+    );
+    assertEquals(promotedActive.app.activeVersion, 3);
 
     const logs = await call<{ logs: string }>('logs', { app: 'notes' });
     assertEquals(logs.logs, 'fake logs');

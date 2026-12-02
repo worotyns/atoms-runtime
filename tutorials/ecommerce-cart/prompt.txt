@@ -1,0 +1,41 @@
+Build a small e-commerce cart and order API on atoms.
+
+DATA
+- Product: sku (unique string), name (string), priceCents (positive integer),
+  stock (non-negative integer), createdAt (Date).
+- Cart: owner (string), items (array of { sku, quantity, unitPriceCents }),
+  updatedAt (Date). One cart per owner.
+- Order: owner (string), items (array of { sku, quantity, unitPriceCents }),
+  totalCents (integer), status ('pending','paid','cancelled'), createdAt (Date),
+  paidAt? (Date), cancelledAt? (Date).
+
+METHODS
+1. createProduct({ sku, name, priceCents, stock }) -> Product
+   - reject duplicate sku.
+2. listProducts({ inStock? }) -> Product[]
+3. getProduct({ sku }) -> Product
+4. addToCart({ owner, sku, quantity }) -> Cart
+   - reject quantity <= 0 or greater than current stock.
+   - merge quantity if sku already in cart; snapshot unitPriceCents.
+5. removeFromCart({ owner, sku }) -> Cart
+6. getCart({ owner }) -> Cart
+   - return an empty cart if none exists.
+7. checkout({ owner }) -> Order
+   - reject empty cart.
+   - validate every product and stock before changing anything.
+   - decrement stock, create order with status 'pending', clear cart.
+8. payOrder({ owner, orderId }) -> Order
+   - only the owner; only pending; set paid.
+9. cancelOrder({ owner, orderId }) -> Order
+   - only owner; only pending; restore stock; set cancelled.
+10. listOrders({ owner? }) -> Order[] sorted newest first.
+11. getOrder({ orderId }) -> Order
+
+RULES
+- Money is integer cents.
+- Use atoms identity for cart/order references; sku is the product domain key.
+- Keep checkout validation before mutations.
+- Use collection.update for read-modify-write.
+- Validate all input and reject unknown fields.
+- No UI. Single service named "app". Use createFs('/data'),
+  createHttpHandler and Deno.serve on port 8000.

@@ -1,261 +1,348 @@
 # atoms-runtime
 
-Generate small Deno apps with an LLM, version them, build them with
-Podman/Docker and run each version in an isolated container. The apps use only
-[`atoms`](https://github.com/worotyns/atoms) for persistence and HTTP/RPC.
+**A self-hosted runtime for small internal apps, helpers and APIs.**
 
-The control plane is an HTTP server. The `Taskfile.yml` wraps the curl calls;
-raw JSON-RPC is still available. A small landing page lives in `site/`.
+Describe the app. It gets generated as a single Deno service that uses only
+[`atoms`](https://github.com/worotyns/atoms), built into a container, versioned,
+health-checked and exposed over HTTP/MCP. No SQL, no ORM, no UI builder.
 
-## Requirements
-
-- Deno 2.x
-- Podman or Docker
-- OpenRouter API key
-
-On macOS with Podman:
-
-```sh
-podman machine start
+```text
+natural language
+      |
+      v
+ generated mod.ts  ->  deno check  ->  Podman image  ->  container
+      |                                                     |
+      v                                                     v
+ version atom + files                              /data on disk or S3FS
 ```
 
-## Setup
+The data primitive is [`worotyns/atoms`](https://github.com/worotyns/atoms):
+classes are the schema, JSON documents are the database, and the path layout is
+prefix-friendly for object storage.
+
+## Why it exists
+
+- **Self-deployed internal APIs.** Small tools should not need a database
+  cluster.
+- **Inspectable output.** Every app is a readable `mod.ts` plus JSON documents.
+- **Versioned by default.** v1 stays callable while v2 is built.
+- **Agent-friendly.** Every RPC method becomes an MCP tool.
+- **Portable data.** Put the app data on a normal disk, an S3FS mount, TigrisFS,
+  or a replicated pair of disks.
+- **Bounded scope.** No frontend builder, no arbitrary npm packages, no hidden
+  SQL.
+
+## Use cases
+
+Good fit:
+
+- internal calculators and CRUD tools,
+- webhook/usage/billing helpers,
+- carts, orders, wallets and ledgers,
+- scheduled jobs and small queues,
+- agent tools exposed over MCP,
+- micro-SaaS where each atom is a small service.
+
+Bad fit:
+
+- analytics/BI and joins,
+- high-concurrency OLTP,
+- large datasets with complex queries,
+- rich frontends,
+- untrusted arbitrary code without a real sandbox,
+- exactly-once distributed transactions.
+
+## Quick start
+
+Requirements: Deno 2.x, Podman (or Docker), an OpenRouter key.
 
 ```sh
 cp .env.example .env
-# edit .env, set OPENROUTER_API_KEY and ATOMS_RUNTIME_TOKEN
+# OPENROUTER_API_KEY=...
+# ATOMS_RUNTIME_TOKEN=...
 deno task dev
 ```
 
-The server listens on `http://127.0.0.1:8787`.
-
-## Taskfile = the CLI
-
-The Taskfile wraps the curl calls:
+In another terminal:
 
 ```sh
-task --list
+task create NAME=taxcalc PROMPT="Tax calculator for Poland. calculateNet takes net cents and 23/8 percent; calculateGross does the reverse."
 
-task create NAME=taxcalc PROMPT="Tax calculator for Poland. calculateNet takes net cents and 23/8 percent, calculateGross does the reverse."
 task wait APP=taxcalc VERSION=1
+
 task call APP=taxcalc METHOD=calculateNet ARGS='{"netCents":200000,"rate":23}'
-```
 
-`create` and `iterate` are **asynchronous**: they return immediately with
-`status: "queued"`. Poll a version with `task wait` (or `task version`) and call
-it only after `ready + deployed + active` are true.
-
-Raw RPC is still available:
-
-```sh
-task rpc METHOD=create ARGS='{"name":"taxcalc","prompt":"..."}'
-```
-
-## Create an app
-
-```sh
-curl -s http://127.0.0.1:8787/rpc \
-  -H "authorization: Bearer $ATOMS_RUNTIME_TOKEN" \
-  -H "content-type: application/json" \
-  -d '{
-    "service": "runtime",
-    "method": "create",
-    "args": {
-      "name": "taxcalc",
-      "prompt": "Tax calculator for Poland. A method calculateNet takes net cents and a VAT rate of 23 or 8 and returns gross cents. A method calculateGross takes gross cents and the same rates and returns net cents. Validate the rate."
-    }
-  }' | jq
-```
-
-The response is `{ app, version, status: "queued" }`. The build worker does LLM
-generation, `deno check`, Podman build, health check and deploy.
-
-## Iterate
-
-```sh
-curl -s http://127.0.0.1:8787/rpc \
-  -H "authorization: Bearer $ATOMS_RUNTIME_TOKEN" \
-  -H "content-type: application/json" \
-  -d '{
-    "service": "runtime",
-    "method": "iterate",
-    "args": {
-      "app": "taxcalc",
-      "prompt": "Keep the methods. Add a 5% VAT rate and return a breakdown with net, vat and gross."
-    }
-  }' | jq
-```
-
-This queues version 2. The previous version must be `ready`. Version 1 stays
-callable; v2 becomes active only after a successful health check.
-
-## Call
-
-```sh
-curl -s http://127.0.0.1:8787/rpc \
-  -H "authorization: Bearer $ATOMS_RUNTIME_TOKEN" \
-  -H "content-type: application/json" \
-  -d '{
-    "service": "runtime",
-    "method": "call",
-    "args": {
-      "app": "taxcalc",
-      "version": 1,
-      "method": "calculateNet",
-      "args": { "netCents": 200000, "rate": 23 }
-    }
-  }' | jq
-```
-
-If `version` is omitted, the active version is used.
-
-## Versions and deployments
-
-```sh
-# app + version statuses + active deployment
 task app APP=taxcalc
-
-# version metadata
 task versions APP=taxcalc
+task usage
+```
 
-# status of one version (ready/deployed/active)
-task version APP=taxcalc VERSION=2
+`create` and `iterate` are asynchronous. They return `status: "queued"`; poll
+with `task wait`. A version becomes usable only after `ready`, `deployed` and
+`active` are true.
 
-# source files of a version
-task version APP=taxcalc VERSION=2 FILES=true
+## Showcase
 
-# wait until a version is ready, deployed and active
+| Tutorial                                       | What it demonstrates                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------- |
+| [Billing API](./tutorials/billing-api/)        | raw usage events, `15m/1h/1d/1w/1m/1y` buckets, pagination, cost per unit |
+| [Wallet](./tutorials/wallet/)                  | balances, append-only ledger, deposits, withdrawals, transfers            |
+| [E-commerce cart](./tutorials/ecommerce-cart/) | products, carts, checkout, orders, stock validation                       |
+| [Real-use-case test](./real-use-case-test/)    | 200 writes, history, v2 pricing, download/debug bundle                    |
+
+Billing v2 result:
+
+```json
+{
+  "totalUsage": 990,
+  "totalCostPln": 0.099,
+  "unitPricePln": 0.0001,
+  "events": 200
+}
+```
+
+All generated sources are in [`tutorials/`](./tutorials/), with prompts and curl
+examples.
+
+## Full flow: cart -> iterate -> fork -> promote
+
+This is the workflow the runtime is built for. Start with a cart API:
+
+```sh
+task create NAME=cart PROMPT="E-commerce cart for a tiny shop: products with
+  sku, price and stock; one cart per owner; add/remove items; checkout creates
+  a pending order and decrements stock. No UI."
+
+task wait APP=cart VERSION=1
+```
+
+Use it:
+
+```sh
+task call APP=cart METHOD=createProduct \
+  ARGS='{"sku":"keyboard","name":"Keyboard","priceCents":25000,"stock":5}'
+
+task call APP=cart METHOD=addToCart \
+  ARGS='{"owner":"mati","sku":"keyboard","quantity":2}'
+
+task call APP=cart METHOD=checkout ARGS='{"owner":"mati"}'
+```
+
+Iterate the running app:
+
+```sh
+task iterate APP=cart PROMPT="Add discount codes: a code gives a percentage
+  off the cart. Keep all existing methods and data."
+
+task wait APP=cart VERSION=2
+task call APP=cart METHOD=applyDiscount \
+  ARGS='{"owner":"mati","code":"WELCOME10"}'
+```
+
+Test the next idea on production-like data, without touching production:
+
+```sh
+task fork APP=cart NAME=cart-v3 FROM=2 DATA=copy
+
+task iterate APP=cart-v3 PROMPT="Add stock reservations with a 15 minute TTL.
+  Keep existing methods."
+task wait APP=cart-v3 VERSION=3
+```
+
+Promote only the code. Main data stays main data:
+
+```sh
+task promote APP=cart FORK=cart-v3
+task wait APP=cart VERSION=3
+task switch APP=cart VERSION=3
+```
+
+The old version remains callable and rollbackable. The fork keeps its test data
+and lineage; production never sees it unless you explicitly copy it.
+
+## What the generated app looks like
+
+The LLM writes a normal atoms service, not a prompt-driven runtime:
+
+```ts
+import { Atom, createFs } from 'atoms';
+import { createHttpHandler, defineService } from 'atoms/app';
+
+const store = createFs('/data');
+
+class Product extends Atom {
+  sku = '';
+  name = '';
+  priceCents = 0;
+  stock = 0;
+}
+
+const products = store.collection(Product);
+
+const service = defineService({
+  name: 'app',
+  description: 'Cart and orders',
+  methods: {
+    createProduct: {
+      description: 'Create a product',
+      schema: { type: 'object' /* ... */ },
+      input: (value) => value as { sku: string; name: string },
+      handle: async (_ctx, input) => {
+        const product = Object.assign(new Product(), input);
+        return await products.save(product);
+      },
+    },
+  },
+});
+
+Deno.serve(
+  { port: 8000, hostname: '0.0.0.0' },
+  createHttpHandler({ services: [service] }),
+);
+```
+
+The runtime adds the boring parts: pinned dependencies, Dockerfile, typecheck,
+image build, health check, version atoms, queue, logs and download bundle.
+
+## Versions, forks, promotion
+
+Normal versions share the app’s data:
+
+```text
+v1 writes -> deploy v2 -> v2 reads the same /data
+```
+
+A fork is an isolated sandbox app with explicit data policy:
+
+```sh
+# copy current data into a sandbox
+task fork APP=taxcalc NAME=taxcalc-v2 FROM=1 DATA=copy
+
+# test the fork like any other app
+task iterate APP=taxcalc-v2 PROMPT="..."
+task wait APP=taxcalc-v2 VERSION=2
+
+# promote code only; production data stays production data
+task promote APP=taxcalc FORK=taxcalc-v2
 task wait APP=taxcalc VERSION=2
 
-# deploy a specific version
-task deploy APP=taxcalc VERSION=1
-
-# previous ready version
-task rollback APP=taxcalc
-
-# fork
-task fork APP=taxcalc NEW=taxcalc-eu
-
-# logs / stop
-task logs APP=taxcalc
-task stop APP=taxcalc
+# switch active version explicitly
+task switch APP=taxcalc VERSION=2
 ```
 
-## Download a debug bundle
+`DATA` can be `copy`, `empty` or `none`. `promote` copies the fork’s code into
+the main app as the next version, then builds and deploys it. It does **not**
+copy fork data back. Data from a sandbox is test data.
 
-```sh
-task download APP=taxcalc
-# or
-task download APP=taxcalc OUT=/tmp/taxcalc-debug.zip
-```
+## Data on S3FS / TigrisFS / replicated disks
 
-The zip contains `app.json`, `versions.json`, `deployments.json`, every
-`versions/vN/` source bundle and the app’s `/data` volume under `app-data/`.
-
-## Cost and interfaces
-
-```sh
-task usage
-task usage ARGS='{"app":"taxcalc"}'
-```
-
-Each version stores OpenRouter token usage and USD cost. `usage` aggregates
-cost, tokens, version count and generated method names (`interfaces`) per app.
-
-## What is generated
-
-The runtime generates and stores:
+The generated app always uses `createFs('/data')`. The runtime decides what
+`/data` is:
 
 ```text
-mod.ts        app code
-README.md     usage
-deno.json     pinned atoms import map
-Dockerfile    deno container
+data/apps/<app>/data          local disk
+/mnt/bucket/apps/<app>/data   S3FS / TigrisFS mount
+mirror(mount(fs, '/a'), mount(fs, '/b'))   app-level replication
 ```
 
-`mod.ts` must:
+`atoms` has an `fs` driver, `mirror()` and `mount()`; S3FS sees the same JSON
+path layout. For production, use object-store versioning/snapshots as well.
 
-- import only from `atoms`, `atoms/app`, `atoms/stream`,
-- create a store with `createFs('/data')`,
-- define one service named `app`,
-- expose `createHttpHandler` and `Deno.serve`,
-- avoid `fetch`, `eval`, `Function`, `Deno.Command`, direct file APIs, etc.
+## HTTP API
 
-This is enforced by a validator, not just the system prompt. Invalid output is
-sent back to the model for repair, up to `MAX_REPAIR_ATTEMPTS`.
-
-The container runs with a narrow Deno permission set:
-
-```text
---allow-net=0.0.0.0:8000
---allow-read=/data
---allow-write=/data
---cached-only
-```
-
-No `--allow-run`, no `--allow-env`, no external fetch.
-
-## Data layout
-
-```text
-data/
-  control/                  runtime atoms: apps, versions, deployments
-  apps/<app>/data/          /data volume for the app container
-  builds/<app>/<version>/   materialized build context
-```
-
-Each app gets its own data volume. Forking copies app versions, not app data.
-
-## Pinned atoms
-
-The runtime and every generated app pin a concrete atoms commit:
-
-```text
-https://raw.githubusercontent.com/worotyns/atoms/<SHA>/mod.ts
-```
-
-Do not use `main` at runtime. Bump `ATOMS_REF` for new apps only; old versions
-keep their old ref. If a change is needed in atoms, commit/push it there and
-then update `ATOMS_REF` here.
-
-## Local Podman notes
-
-- The default Podman machine has 2 GB RAM. The runtime limits each app to `256m`
-  and `0.5` CPU; only active versions run.
-- Images are named `<APP_IMAGE_PREFIX>-<app>-<version>`.
-- Containers are named `<prefix>-<app>-<version>-<random>`.
-- Old images are kept for rollback; clean them manually if disk matters.
-
-## HTTP routes
-
-The control plane itself uses the atoms HTTP adapter:
+The control plane is a normal HTTP server:
 
 ```text
 GET  /health
 GET  /
 POST /rpc
 POST /mcp
+GET  /apps/:app/download
 ```
 
-All `/rpc` methods require `Authorization: Bearer $ATOMS_RUNTIME_TOKEN`. The
-generated app containers are not exposed publicly; the control plane proxies
-calls to them.
+Methods:
 
-## Tests
+```text
+create     iterate    list      get       versions   version
+call       deploy     switch    rollback  promote    fork
+logs       stop       usage
+```
+
+`task rpc METHOD=... ARGS='...'` is the escape hatch.
+
+## Download a debug bundle
 
 ```sh
-deno task test
+task download APP=billing-api
+task download APP=billing-api OUT=/tmp/billing.zip
 ```
 
-The tests cover the import/API validator, LLM output parsing/repair, and the
-runtime service with a fake container runtime and a local health/RPC server.
+The zip contains:
 
-The end-to-end real-use-case test is in `real-use-case-test/`:
-
-```sh
-./real-use-case-test/step01.sh   # create billing API
-./real-use-case-test/step02.sh   # 100 writes + history/pagination checks
-./real-use-case-test/step03.sh   # iterate: add 0.0001 PLN/unit costs
-./real-use-case-test/step04.sh   # 100 more writes + cost checks
-./real-use-case-test/step05.sh   # download bundle and inspect source/data
+```text
+app.json
+versions.json
+deployments.json
+versions/v1/... source + version metadata
+versions/v2/...
+app-data/       the app's /data volume
+README.txt
 ```
+
+## Safety model
+
+Generated code is constrained, not trusted:
+
+- imports: only `atoms`, `atoms/app`, `atoms/stream`,
+- no `fetch`, `eval`, `Function`, `Deno.Command`, direct host FS APIs,
+- `deno check` before building,
+- container permissions: only port 8000 and `/data`, no `--allow-run`, no
+  `--allow-env`, `--cached-only`,
+- Podman limits: memory/CPU caps, no-new-privileges, all capabilities dropped,
+- generated app has no UI and no auth; the control plane owns access.
+
+The validator is a guardrail, not a proof. Treat generated apps as code review
+candidates, especially before exposing them publicly.
+
+## Benchmarks
+
+Atoms primitives (M1, local SSD):
+
+```text
+memory: persist one atom          ~4.5 µs
+memory: restore one atom          ~11 µs
+memory: list 101 atoms            ~1.1 ms
+disk: persist one atom            ~11 ms     (fsync)
+disk: persist one atom (no fsync) ~0.6 ms
+disk: restore one atom            ~49 µs
+cache: restore one atom (hit)     ~11.5 µs
+disk: list 101 atoms              ~5.2 ms
+```
+
+The runtime benchmark is intentionally small and lives in [`bench/`](./bench/).
+The disk numbers are why the runtime keeps generated apps on their own volumes
+and why S3FS/TigrisFS users should enable caching and object-store snapshots.
+
+## Repository layout
+
+```text
+mod.ts                 control plane
+src/generator/         prompt, validator, LLM client, templates
+src/runtime/           Podman/Docker adapter
+src/services/runtime.ts app/version/fork/deploy logic
+tutorials/             generated example apps + prompts
+real-use-case-test/    end-to-end HTTP test scripts
+site/                  landing page
+bench/                 runtime micro-benchmarks
+```
+
+## More docs
+
+- [`architecture.md`](./architecture.md) — components, data layout, lifecycle.
+- [`usage.md`](./usage.md) — commands, API, statuses, forks, debugging.
+- [`tutorials/`](./tutorials/) — billing, wallet, e-commerce.
+- [`site/index.html`](./site/index.html) — landing page.
+
+## License
+
+MIT

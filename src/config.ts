@@ -81,7 +81,7 @@ export function loadConfig(
       apiKey,
       model: env.LLM_MODEL ?? 'deepseek/deepseek-v4.1-flash',
       temperature: numberEnv(env, 'LLM_TEMPERATURE', 0),
-      maxTokens: numberEnv(env, 'LLM_MAX_TOKENS', 16000),
+      maxTokens: numberEnv(env, 'LLM_MAX_TOKENS', 32000),
       referer: env.OPENROUTER_REFERER,
       title: env.OPENROUTER_TITLE ?? 'atoms-runtime',
       timeoutMs: numberEnv(env, 'LLM_TIMEOUT_MS', 180_000),

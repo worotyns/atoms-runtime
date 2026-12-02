@@ -18,7 +18,8 @@
   "tasks": {
     "check": "deno check mod.ts",
     "test": "deno test -A",
-    "dev": "deno run -A --env-file=.env mod.ts"
+    "dev": "deno run -A --env-file=.env mod.ts",
+    "bench": "deno bench -A bench"
   },
   "imports": {
     "asserts": "https://deno.land/std@0.210.0/assert/mod.ts",

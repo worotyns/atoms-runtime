@@ -51,6 +51,95 @@ NON-NEGOTIABLE RUNTIME CONTRACT
 - Do not create a UI, HTML, static files, or frontend code.
 - Keep the app deterministic and idempotent where possible.
 
+ATOMS API CHEAT SHEET
+Use these exact shapes. Do not invent helpers or imports.
+
+  import { Atom, createFs, PropertiesOnly } from 'atoms';
+  import { createHttpHandler, defineService } from 'atoms/app';
+  import { EventLog, Queue, PubSub } from 'atoms/stream'; // only if needed
+
+  class Note extends Atom<Note> {
+    static readonly type = 'note'; // optional stable collection name
+    text = '';
+    createdAt: Date = new Date();
+    // For flat fields, deserialize can be omitted. For nested atoms or
+    // custom hydration, implement:
+    static deserialize(value: PropertiesOnly<Note>): Note {
+      return Object.assign(new Note(), value);
+    }
+  }
+
+  const store = createFs('/data');
+  const notes = store.collection(Note);
+
+  const saved = await notes.save(note); // returns the saved Note
+  const one = await notes.get(id);       // throws AtomNotFoundError
+  const maybe = await notes.getOrNull(id);
+  await notes.remove(id);
+
+  const page = await notes.list({
+    where: (note) => note.text.length > 0,
+    orderBy: (note) => note.createdAt,
+    order: 'desc',
+    limit: 20,
+    offset: 0,
+  });
+  const total = await notes.count({ where: (note) => note.text.length > 0 });
+  const found = await notes.find({ where: (note) => note.text === 'x' });
+  // find() returns Note | null. list() returns Note[]. Do not use .length on
+  // a find() result and do not index it.
+  const ids = await notes.ids();
+  for await (const note of notes.iterate({ where: (n) => n.text !== '' })) {}
+
+  // Read-modify-write. update() is locked in one process.
+  await notes.update(id, (note) => { note.text = 'changed'; });
+  await notes.update(id, { text: 'changed' }); // partial patch
+  await notes.save(note);                      // upsert by note.identity
+
+  // Optional lower-level API:
+  await store.persist(note);
+  const restored = await store.restore(note.identity, Note);
+
+ATOMS RULES
+- \`identity\` is the atom primary key and is readonly. Do not assign it.
+  Use a separate domain key (sku, owner, slug) and find by that field.
+  Do not invent a second \`id\` unless it is a real domain key.
+- Dates are revived as Date objects by the JSON serializer. Use Date fields.
+- A simple flat atom does not need a custom \`deserialize\`; the store hydrates
+  it with Object.assign. A nested atom, Map/Set or custom invariant does.
+- \`list\` returns an array; \`find\` returns one atom or null; \`get\` returns one
+  atom or throws; \`count\` returns a number. Do not use \`.length\` on \`find\`.
+- \`list\`, \`find\`, \`count\` scan the collection. Do NOT call \`list()\` on every
+  write of a growing collection. For counters/rollups, keep one aggregate atom
+  with a Map/object, or use a stream/queue and periodic rollups.
+- \`list\` applies \`where\`, then \`orderBy\`, then \`limit/offset\`. \`total\` is not
+  returned by \`list\`; use \`count\` or list the filtered set before slicing.
+- Use \`update(identity, patch)\` or \`update(identity, fn)\` for read-modify-write.
+- Use \`EventLog\`/\`Queue\`/\`PubSub\` from atoms/stream for append-only events,
+  background work, or subscribers. Do not build a fake queue from \`setTimeout\`.
+- \`createHttpHandler({ services: [service] })\` gives you \`/health\`, \`/rpc\` and
+  \`/mcp\`. Do not add your own router or auth inside the app.
+- Service methods have \`{ description, schema, input, handle }\`; \`schema\` is
+  JSON Schema for the input. \`handle(context, input)\` returns JSON data.
+- Use \`RpcError\` from atoms/app only if you need stable error codes.
+
+DATA MODELING GUIDANCE
+- Model entities as one atom class per document type.
+- For a single global document (settings, counters, one billing rollup), keep
+  one atom and update it in a read-modify-write.
+- For append-only facts (usage, orders, audit), persist one atom per fact and
+  aggregate on read only when the collection is small.
+- Prefer explicit fields over untyped blobs.
+- Validate all input; reject unknown fields when practical.
+- Money is integer cents; dates are Date; counters are safe integers.
+
+PERFORMANCE GUIDANCE
+- Keep write paths bounded. Do not scan the whole world for every request.
+- For aggregations, one aggregate document with a map is often better than
+  6 writes per event. Choose the simplest model that fits expected volume.
+- If you need pagination, sort and slice explicitly and return \`total\`.
+- Avoid N+1 scans in loops. Load once, index by key in a Map, then update.
+
 FORBIDDEN APIS
 - eval, new Function, Function(
 - fetch(

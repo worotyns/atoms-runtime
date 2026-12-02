@@ -41,6 +41,7 @@ const FORBIDDEN: Array<[RegExp, string]> = [
   [/\bprocess\b/, 'process is forbidden'],
   [/\brequire\s*\(/, 'require() is forbidden'],
   [/\bchild_process\b/, 'child_process is forbidden'],
+  [/\.identity\s*=/, 'identity is readonly; do not assign it'],
 ];
 
 function collectImports(source: string): string[] {

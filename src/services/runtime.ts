@@ -50,8 +50,10 @@ interface BuildJob {
   app: string;
   version: number;
   prompt: string;
-  mode: 'create' | 'iterate';
+  mode: 'create' | 'iterate' | 'promote';
   parentVersion?: number;
+  sourceApp?: string;
+  sourceVersion?: number;
 }
 
 export class RuntimeService {
@@ -241,6 +243,55 @@ export class RuntimeService {
             await this.deploy(input.app, input.version),
         },
 
+        switch: {
+          description: 'Switch the active version (deploy + health check)',
+          scopes: ['runtime.admin'],
+          schema: {
+            type: 'object',
+            properties: {
+              app: { type: 'string' },
+              version: { type: 'integer', minimum: 1 },
+            },
+            required: ['app', 'version'],
+          },
+          input: (value) => {
+            const input = record(value);
+            return {
+              app: text(input.app, 'app', { max: 41 }),
+              version: positiveInteger(input.version, 'version'),
+            };
+          },
+          handle: async (_context, input) =>
+            await this.deploy(input.app, input.version),
+        },
+
+        promote: {
+          description:
+            'Promote a fork version into the main app as a new version',
+          scopes: ['runtime.admin'],
+          schema: {
+            type: 'object',
+            properties: {
+              app: { type: 'string' },
+              fork: { type: 'string' },
+              version: { type: 'integer', minimum: 1 },
+            },
+            required: ['app', 'fork'],
+          },
+          input: (value) => {
+            const input = record(value);
+            return {
+              app: text(input.app, 'app', { max: 41 }),
+              fork: text(input.fork, 'fork', { max: 41 }),
+              version: input.version === undefined
+                ? undefined
+                : positiveInteger(input.version, 'version'),
+            };
+          },
+          handle: async (_context, input) =>
+            await this.promote(input.app, input.fork, input.version),
+        },
+
         rollback: {
           description: 'Deploy the previous ready version',
           scopes: ['runtime.admin'],
@@ -323,25 +374,45 @@ export class RuntimeService {
         },
 
         fork: {
-          description: 'Copy an app and its versions under a new name',
+          description:
+            'Fork a version into a sandbox app with copied, empty or no data',
           scopes: ['runtime.admin'],
           schema: {
             type: 'object',
             properties: {
               app: { type: 'string' },
-              newName: { type: 'string' },
+              name: { type: 'string' },
+              fromVersion: { type: 'integer', minimum: 1 },
+              data: {
+                type: 'string',
+                enum: ['copy', 'empty', 'none'],
+              },
             },
-            required: ['app', 'newName'],
+            required: ['app', 'name'],
           },
           input: (value) => {
             const input = record(value);
+            const data = input.data === undefined ? 'copy' : input.data;
+            if (data !== 'copy' && data !== 'empty' && data !== 'none') {
+              throw new Error('data must be copy, empty or none');
+            }
+
             return {
               app: text(input.app, 'app', { max: 41 }),
-              newName: appName(input.newName),
+              name: appName(input.name),
+              fromVersion: input.fromVersion === undefined
+                ? undefined
+                : positiveInteger(input.fromVersion, 'fromVersion'),
+              data: data as 'copy' | 'empty' | 'none',
             };
           },
           handle: async (_context, input) =>
-            await this.fork(input.app, input.newName),
+            await this.fork(
+              input.app,
+              input.name,
+              input.fromVersion,
+              input.data,
+            ),
         },
       },
     });
@@ -487,18 +558,43 @@ export class RuntimeService {
       version.updatedAt = new Date();
       await this.versionCollection.save(version);
 
-      const previous = job.parentVersion === undefined
-        ? undefined
-        : await this.requireVersion(app, job.parentVersion);
-      const generated = await this.generate(job.app, job.prompt, previous);
+      if (job.mode === 'promote') {
+        if (job.sourceApp === undefined || job.sourceVersion === undefined) {
+          throw new Error('promote job is missing source app/version');
+        }
 
-      version.files = generated.files;
-      version.manifest = generated.manifest;
-      version.model = generated.model;
-      version.usage = generated.usage;
-      version.atomsRef = this.deps.config.atomsRef;
-      version.updatedAt = new Date();
-      await this.versionCollection.save(version);
+        const sourceApp = await this.requireApp(job.sourceApp);
+        const sourceVersion = await this.requireVersion(
+          sourceApp,
+          job.sourceVersion,
+        );
+
+        version.files = { ...sourceVersion.files };
+        version.manifest = {
+          description: sourceVersion.manifest.description,
+          methods: [...sourceVersion.manifest.methods],
+        };
+        version.model = sourceVersion.model;
+        version.usage = sourceVersion.usage;
+        version.atomsRef = sourceVersion.atomsRef;
+        version.sourceApp = sourceApp.name;
+        version.sourceVersion = sourceVersion.version;
+        version.updatedAt = new Date();
+        await this.versionCollection.save(version);
+      } else {
+        const previous = job.parentVersion === undefined
+          ? undefined
+          : await this.requireVersion(app, job.parentVersion);
+        const generated = await this.generate(job.app, job.prompt, previous);
+
+        version.files = generated.files;
+        version.manifest = generated.manifest;
+        version.model = generated.model;
+        version.usage = generated.usage;
+        version.atomsRef = this.deps.config.atomsRef;
+        version.updatedAt = new Date();
+        await this.versionCollection.save(version);
+      }
 
       await this.buildVersion(version);
       await this.deployVersion(app, version, true);
@@ -1054,29 +1150,46 @@ export class RuntimeService {
     return { app: name, stopped: running.length };
   }
 
-  private async fork(name: string, newName: string) {
+  private async fork(
+    name: string,
+    newName: string,
+    fromVersion?: number,
+    data: 'copy' | 'empty' | 'none' = 'copy',
+  ) {
     const source = await this.requireApp(name);
+    const baseVersion = fromVersion ?? source.activeVersion ??
+      source.latestVersion;
+
+    if (baseVersion < 1 || baseVersion > source.latestVersion) {
+      throw new RpcError(
+        'not_found',
+        `Version ${baseVersion} of "${source.name}" not found`,
+      );
+    }
 
     return await withKeyLock('atoms-runtime:apps', async () => {
       if (await this.findApp(newName)) {
         throw new RpcError('conflict', `App "${newName}" already exists`);
       }
 
+      const sourceVersions = await this.versionCollection.list({
+        where: (version) =>
+          version.app === source.name && version.version <= baseVersion,
+        orderBy: (version) => version.version,
+      });
+
       const now = new Date();
       const app = Object.assign(new RuntimeApp(), {
         name: newName,
         description: source.description,
-        latestVersion: source.latestVersion,
+        latestVersion: baseVersion,
         forkedFrom: source.name,
+        sourceVersion: baseVersion,
+        dataMode: data,
         createdAt: now,
         updatedAt: now,
       });
       await this.appCollection.save(app);
-
-      const sourceVersions = await this.versionCollection.list({
-        where: (version) => version.app === source.name,
-        orderBy: (version) => version.version,
-      });
 
       for (const sourceVersion of sourceVersions) {
         const copy = Object.assign(new RuntimeAppVersion(), {
@@ -1094,17 +1207,150 @@ export class RuntimeService {
           image: undefined,
           error: sourceVersion.error,
           parentVersion: sourceVersion.parentVersion,
+          sourceApp: sourceVersion.sourceApp,
+          sourceVersion: sourceVersion.sourceVersion,
           createdAt: new Date(),
           updatedAt: new Date(),
         });
         await this.versionCollection.save(copy);
       }
 
+      if (data === 'copy') {
+        await this.copyAppData(source.name, newName);
+      } else if (data === 'empty') {
+        await Deno.mkdir(
+          `${this.deps.config.dataDir}/apps/${newName}/data`,
+          { recursive: true },
+        );
+      }
+
       return {
         app: this.appSummary(app),
         versions: sourceVersions.length,
+        data,
       };
     });
+  }
+
+  private async promote(
+    appName: string,
+    forkName: string,
+    versionNumber?: number,
+  ) {
+    const target = await this.requireApp(appName);
+    const fork = await this.requireApp(forkName);
+
+    if (!fork.forkedFrom) {
+      throw new RpcError('conflict', `"${forkName}" is not a fork`);
+    }
+    if (forkName === appName) {
+      throw new RpcError('conflict', 'Cannot promote an app into itself');
+    }
+    if (
+      fork.sourceVersion !== undefined &&
+      target.latestVersion !== fork.sourceVersion
+    ) {
+      throw new RpcError(
+        'conflict',
+        `Fork base is v${fork.sourceVersion}, but "${appName}" is at v${target.latestVersion}. ` +
+          `Re-fork from the current version before promoting.`,
+      );
+    }
+
+    const sourceVersionNumber = versionNumber ?? fork.latestVersion;
+    const sourceVersion = await this.requireVersion(
+      fork,
+      sourceVersionNumber,
+    );
+
+    return await withKeyLock(`atoms-runtime:app:${appName}`, async () => {
+      const current = await this.requireApp(appName);
+      const next = current.latestVersion + 1;
+      const version = this.newQueuedVersion(
+        appName,
+        next,
+        sourceVersion.prompt,
+        current.latestVersion,
+      );
+
+      version.files = { ...sourceVersion.files };
+      version.manifest = {
+        description: sourceVersion.manifest.description,
+        methods: [...sourceVersion.manifest.methods],
+      };
+      version.model = sourceVersion.model;
+      version.usage = sourceVersion.usage;
+      version.atomsRef = sourceVersion.atomsRef;
+      version.sourceApp = forkName;
+      version.sourceVersion = sourceVersion.version;
+      version.updatedAt = new Date();
+
+      await this.versionCollection.save(version);
+      current.latestVersion = next;
+      current.updatedAt = new Date();
+      await this.appCollection.save(current);
+
+      await this.buildQueue.enqueue(
+        'runtime-builds',
+        {
+          app: appName,
+          version: next,
+          prompt: sourceVersion.prompt,
+          mode: 'promote',
+          parentVersion: current.latestVersion,
+          sourceApp: forkName,
+          sourceVersion: sourceVersion.version,
+        } satisfies BuildJob,
+        {
+          idempotencyKey: `promote:${appName}:${next}`,
+          maxAttempts: 1,
+        },
+      );
+
+      return {
+        app: this.appSummary(current),
+        version: this.versionSummary(version),
+        source: { app: forkName, version: sourceVersion.version },
+        status: 'queued',
+      };
+    });
+  }
+
+  private async copyAppData(from: string, to: string): Promise<void> {
+    const source = `${this.deps.config.dataDir}/apps/${from}/data`;
+    const target = `${this.deps.config.dataDir}/apps/${to}/data`;
+
+    await Deno.mkdir(`${this.deps.config.dataDir}/apps/${to}`, {
+      recursive: true,
+    });
+
+    try {
+      await Deno.stat(source);
+    } catch (error) {
+      if (error instanceof Deno.errors.NotFound) {
+        await Deno.mkdir(target, { recursive: true });
+        return;
+      }
+      throw error;
+    }
+
+    await Deno.remove(target, { recursive: true }).catch(() => {});
+    await Deno.mkdir(target, { recursive: true });
+
+    const result = await new Deno.Command('cp', {
+      args: ['-R', `${source}/.`, target],
+      stdout: 'piped',
+      stderr: 'piped',
+    }).output();
+
+    if (result.code !== 0) {
+      throw new RpcError(
+        'internal',
+        `Data copy failed: ${
+          new TextDecoder().decode(result.stderr).slice(-2000)
+        }`,
+      );
+    }
   }
 
   private appSummary(app: RuntimeApp) {
@@ -1114,6 +1360,8 @@ export class RuntimeService {
       latestVersion: app.latestVersion,
       activeVersion: app.activeVersion,
       forkedFrom: app.forkedFrom,
+      sourceVersion: app.sourceVersion,
+      dataMode: app.dataMode,
       createdAt: app.createdAt,
       updatedAt: app.updatedAt,
     };
@@ -1127,6 +1375,8 @@ export class RuntimeService {
       image: version.image,
       error: version.error,
       parentVersion: version.parentVersion,
+      sourceApp: version.sourceApp,
+      sourceVersion: version.sourceVersion,
       atomsRef: version.atomsRef,
       model: version.model,
       usage: version.usage,

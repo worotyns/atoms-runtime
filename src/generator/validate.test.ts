@@ -45,6 +45,7 @@ Deno.test('validator rejects dynamic imports and forbidden APIs', () => {
       'Deno.Command("sh");',
       'Deno.readTextFile("/etc/passwd");',
       'Deno.env.get("SECRET");',
+      'note.identity = "custom";',
     ]
   ) {
     const result = validateModSource(`${validModSource}\n${snippet}`);

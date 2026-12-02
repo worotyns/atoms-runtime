@@ -173,14 +173,38 @@ tasks:
               '{service:"runtime",method:"rollback",args:{app:$app}}')" | jq .
 
   fork:
-    desc: 'Fork: task fork APP=taxcalc NEW=taxcalc-eu'
+    desc: 'Fork: task fork APP=taxcalc NAME=taxcalc-v2 [FROM=1] [DATA=copy|empty|none]'
+    vars:
+      DATA: '{{.DATA | default "copy"}}'
     cmds:
       - |
           curl -sS '{{.RPC_URL}}' \
             -H 'authorization: Bearer {{.TOKEN}}' \
             -H 'content-type: application/json' \
-            -d "$(jq -nc --arg app '{{.APP}}' --arg newName '{{.NEW}}' \
-              '{service:"runtime",method:"fork",args:{app:$app,newName:$newName}}')" | jq .
+            -d "$(jq -nc --arg app '{{.APP}}' --arg name '{{.NAME}}' \
+              --arg data '{{.DATA}}' --argjson from '{{.FROM | default "null"}}' \
+              '{service:"runtime",method:"fork",args:({app:$app,name:$name,data:$data} + (if $from == null then {} else {fromVersion:$from} end))}')" | jq .
+
+  promote:
+    desc: 'Promote fork code: task promote APP=taxcalc FORK=taxcalc-v2 [VERSION=2]'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --arg fork '{{.FORK}}' \
+              --argjson version '{{.VERSION | default "null"}}' \
+              '{service:"runtime",method:"promote",args:({app:$app,fork:$fork} + (if $version == null then {} else {version:$version} end))}')" | jq .
+
+  switch:
+    desc: 'Switch active version: task switch APP=taxcalc VERSION=5'
+    cmds:
+      - |
+          curl -sS '{{.RPC_URL}}' \
+            -H 'authorization: Bearer {{.TOKEN}}' \
+            -H 'content-type: application/json' \
+            -d "$(jq -nc --arg app '{{.APP}}' --argjson version '{{.VERSION}}' \
+              '{service:"runtime",method:"switch",args:{app:$app,version:$version}}')" | jq .
 
   logs:
     desc: 'Logs: task logs APP=taxcalc [VERSION=1]'
