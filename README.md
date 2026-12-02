@@ -52,16 +52,35 @@ Bad fit:
 - untrusted arbitrary code without a real sandbox,
 - exactly-once distributed transactions.
 
-## Quick start
+## Requirements
 
-Requirements: Deno 2.x, Podman (or Docker), an OpenRouter key.
+To run an app locally you need:
+
+- **OpenRouter account and API key** — create one at
+  [openrouter.ai/keys](https://openrouter.ai/keys). The runtime refuses to start
+  without `OPENROUTER_API_KEY`.
+- **Deno 2.x** — <https://deno.com/>.
+- **Podman 5+** or **Docker** — generated apps run in containers.
+- **Task** (go-task) and **jq** for the examples below. `curl` works too.
+
+On macOS with Podman:
+
+```sh
+brew install go-task jq
+podman machine start
+```
+
+## Quick start
 
 ```sh
 cp .env.example .env
-# OPENROUTER_API_KEY=...
-# ATOMS_RUNTIME_TOKEN=...
+# OPENROUTER_API_KEY=sk-or-...
+# ATOMS_RUNTIME_TOKEN=change-me
 deno task dev
 ```
+
+The default model is `deepseek/deepseek-v4.1-flash`; override it with
+`LLM_MODEL` in `.env`.
 
 In another terminal, generate a real little shop:
 
