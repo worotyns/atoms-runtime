@@ -40,3 +40,12 @@ runtime token.
 
 For a public deployment, put the control plane behind auth/TLS and do not expose
 port 8787 directly.
+
+## Automated check
+
+```sh
+./demo/test.sh
+```
+
+It creates a user, logs in twice, lists sessions, creates and lists a resource,
+logs out, and confirms the session is invalid afterward.
