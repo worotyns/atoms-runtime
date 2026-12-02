@@ -249,3 +249,13 @@ deno task test
 
 The tests cover the import/API validator, LLM output parsing/repair, and the
 runtime service with a fake container runtime and a local health/RPC server.
+
+The end-to-end real-use-case test is in `real-use-case-test/`:
+
+```sh
+./real-use-case-test/step01.sh   # create billing API
+./real-use-case-test/step02.sh   # 100 writes + history/pagination checks
+./real-use-case-test/step03.sh   # iterate: add 0.0001 PLN/unit costs
+./real-use-case-test/step04.sh   # 100 more writes + cost checks
+./real-use-case-test/step05.sh   # download bundle and inspect source/data
+```

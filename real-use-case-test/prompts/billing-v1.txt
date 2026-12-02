@@ -1,0 +1,43 @@
+Build a small billing usage API on atoms. It must store raw usage events and
+pre-aggregated buckets. Use only atoms, atoms/app and atoms/stream.
+
+DATA
+- UsageEvent: user (string), usage (positive integer), at (Date).
+- UsageBucket: user (string), granularity ('15m','1h','1d','1w','1m','1y'),
+  bucketStart (Date), usage (integer). One bucket per (user, granularity,
+  bucketStart), updated by summing usage.
+
+METHODS
+1. recordUsage({ user, usage, at? }) -> { eventId, at, buckets }
+   - validate user (non-empty) and usage (positive safe integer).
+   - at defaults to now; accept an ISO date string.
+   - persist the raw event.
+   - compute UTC bucket starts:
+       15m: floor to the previous 15-minute boundary
+       1h:  floor to the hour
+       1d:  floor to the UTC day
+       1w:  floor to Monday 00:00 UTC
+       1m:  first day of the UTC month
+       1y:  January 1 UTC
+   - create or update one UsageBucket for each granularity.
+
+2. history({ source?, user?, limit?, offset? }) ->
+   { source, user?, total, limit, offset, items }
+   - source is 'events' or one of the six granularities. Default 'events'.
+   - events: raw events sorted by at DESC. Optional user filter. Each item:
+     { id, user, usage, at }.
+   - buckets: UsageBuckets for the granularity sorted by bucketStart DESC.
+     Optional user filter. If user is omitted, merge buckets from all users by
+     bucketStart and sum usage; each item: { bucketStart, usage }.
+   - limit defaults to 20, maximum 100; offset defaults to 0.
+   - total is the count before pagination.
+
+3. summary({ user? }) -> { user?, totalUsage, events }
+   - totalUsage is the sum of all raw events (or one user's events).
+
+PAGINATION MUST WORK
+- history('events') and history('15m') must both honor limit and offset.
+- Sorting is newest first.
+
+Return only the strict JSON object from the system prompt. Include mod.ts and
+README.md. Do not add a UI.

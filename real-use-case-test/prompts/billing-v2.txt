@@ -1,0 +1,14 @@
+Keep the existing billing API and all existing data/methods. Add pricing.
+
+- Unit price is 0.0001 PLN per usage unit. Use a constant UNIT_PRICE_PLN.
+- Every event item returned by history must include costPln.
+- Every bucket item returned by history must include costPln.
+- summary must include totalUsage, totalCostPln, unitPricePln, and events.
+- costPln must be a number rounded to 4 decimal places:
+  usage * UNIT_PRICE_PLN.
+- Do not change the history response shape except for adding costPln and,
+  where useful, unitPricePln.
+- Keep pagination, sorting and user filters working.
+- Do not add a UI.
+
+Return the full replacement mod.ts and README.md in the strict JSON shape.
