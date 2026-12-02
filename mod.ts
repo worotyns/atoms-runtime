@@ -30,6 +30,12 @@ const atomsHandler = createHttpHandler({
   services: [runtime.definition()],
   auth: {
     secret: config.token,
+    allowOrigins: [
+      'http://127.0.0.1:8787',
+      'http://localhost:8787',
+      'http://127.0.0.1:8080',
+      'http://localhost:8080',
+    ],
     context: (request) => {
       const authorization = request.headers.get('authorization');
 

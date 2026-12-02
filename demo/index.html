@@ -217,6 +217,9 @@
     <script>
     const SESSION_KEY = 'atoms-demo-session';
     const TOKEN_KEY = 'atoms-demo-control-token';
+    // Open /demo on 8787, or serve this file from any static port and the
+    // client will still call the control plane on 8787.
+    const API_BASE = location.port === '8787' ? '' : 'http://127.0.0.1:8787';
     const USERS = 'users-service2';
     const AUTH = 'auth-service3';
     const RESOURCES = 'resources-service';
@@ -239,7 +242,7 @@
       if (!controlToken) {
         throw new Error('Set the runtime control-plane token first');
       }
-      const response = await fetch('/rpc', {
+      const response = await fetch(`${API_BASE}/rpc`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
