@@ -2,3 +2,5 @@
 data/
 *.log
 .DS_Store
+
+*-bundle.zip
