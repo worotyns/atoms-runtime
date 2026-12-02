@@ -33,15 +33,34 @@ const atomsHandler = createHttpHandler({
     context: (request) => {
       const authorization = request.headers.get('authorization');
 
-      if (authorization !== `Bearer ${config.token}`) return null;
+      if (authorization === `Bearer ${config.token}`) {
+        return { actor: 'local', scopes: ['runtime.admin'] };
+      }
+      if (authorization === `Bearer ${config.serviceToken}`) {
+        return { actor: 'service', scopes: ['runtime.invoke'] };
+      }
 
-      return { actor: 'local', scopes: ['runtime.admin'] };
+      return null;
     },
   },
 });
 
 const handler = async (request: Request): Promise<Response> => {
   const url = new URL(request.url);
+
+  if (
+    request.method === 'GET' &&
+    (url.pathname === '/demo' || url.pathname === '/demo/')
+  ) {
+    const html = await Deno.readTextFile(
+      new URL('./demo/index.html', import.meta.url),
+    );
+
+    return new Response(html, {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+  }
+
   const downloadMatch = url.pathname.match(
     /^\/apps\/([a-z][a-z0-9-]*)\/download$/,
   );

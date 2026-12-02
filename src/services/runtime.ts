@@ -334,6 +334,38 @@ export class RuntimeService {
           handle: async (_context, input) => await this.call(input),
         },
 
+        invoke: {
+          description: 'Internal service-to-service app call',
+          scopes: ['runtime.invoke'],
+          schema: {
+            type: 'object',
+            properties: {
+              app: { type: 'string' },
+              version: { type: 'integer', minimum: 1 },
+              method: { type: 'string' },
+              args: { type: 'object' },
+            },
+            required: ['app', 'method'],
+          },
+          input: (value) => {
+            const input = record(value);
+            return {
+              app: text(input.app, 'app', { max: 41 }),
+              version: input.version === undefined
+                ? undefined
+                : positiveInteger(input.version, 'version'),
+              method: text(input.method, 'method', { max: 100 }),
+              args: input.args ?? {},
+            };
+          },
+          handle: async (_context, input) => {
+            const response = await this.call(input);
+            // Service callers expect the app method result, not the runtime
+            // wrapper { app, version, method, result }.
+            return response.result;
+          },
+        },
+
         logs: {
           description: 'Read container logs for an app version',
           scopes: ['runtime.admin'],
@@ -730,6 +762,10 @@ export class RuntimeService {
           appPort: this.deps.config.container.appPort,
           memory: this.deps.config.container.memory,
           cpus: this.deps.config.container.cpus,
+          env: {
+            ATOMS_RUNTIME_URL: this.deps.config.container.runtimeUrl,
+            ATOMS_SERVICE_TOKEN: this.deps.config.serviceToken,
+          },
         }),
     );
 

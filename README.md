@@ -179,6 +179,43 @@ task switch APP=shop VERSION=3
 The old version remains callable and rollbackable. The fork keeps its test data
 and lineage; production never sees it unless you explicitly copy it.
 
+## Services talking
+
+A generated app can call another generated app with `callService` from
+`atoms/service`:
+
+```ts
+import { callService } from 'atoms/service';
+
+const session = await callService('auth-service3', 'validate', { token });
+```
+
+The container never gets the admin token. It gets a service token that can only
+invoke app methods, plus `ATOMS_RUNTIME_URL` pointing at the control plane. The
+control plane checks the token and proxies the call.
+
+The demo in [`demo/`](./demo/) is three separate services:
+
+```text
+users-service2      users, password hashes, roles
+auth-service3       login, logout, multi-session validation
+resources-service   authenticated, role-aware resource listing
+```
+
+```text
+auth-service3     -> users-service2.verifyCredentials / getUser
+resources-service -> auth-service3.validate
+browser           -> runtime /rpc -> apps
+```
+
+Open <http://127.0.0.1:8787/demo> after starting the runtime. The page is plain
+HTML + JS; it asks for the control-plane token, then drives login, sessions,
+users and resources.
+
+To allow app-to-app calls from Podman, the control plane must listen on
+`0.0.0.0` (the example `.env` does this). The service token is separate from the
+admin token and only permits `runtime.invoke`.
+
 ## What the generated app looks like
 
 The LLM writes a normal atoms service, not a prompt-driven runtime:

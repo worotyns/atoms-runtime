@@ -1,0 +1,25 @@
+Build a compact auth service on atoms. It calls an existing app named
+"users-service2" via:
+
+  import { callService } from 'atoms/service';
+  await callService('users-service2', 'verifyCredentials', { username, password })
+
+Session atom fields: token, userId, username, roles, createdAt, expiresAt,
+revoked.
+
+Methods:
+- login({ username, password }) -> { token, user, expiresAt }
+- validate({ token }) -> { valid, user, expiresAt }
+- me({ token }) -> same as validate
+- logout({ token }) -> { revoked: true }
+- logoutAll({ userId }) -> { revoked: number }
+- sessions({ userId }) -> active sessions without tokens
+
+Rules:
+- TTL 1 hour, multiple sessions per user.
+- On validate, call users-service2.getUser({ id: session.userId }) for current
+  roles; reject if missing.
+- find sessions by token with collection.find.
+- random token via crypto.randomUUID().
+- no fetch, no UI, single service named "app", createFs('/data'),
+  createHttpHandler and Deno.serve on port 8000.

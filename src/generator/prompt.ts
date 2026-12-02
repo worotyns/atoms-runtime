@@ -23,6 +23,7 @@ NON-NEGOTIABLE IMPORT RULES
   - from 'atoms'
   - from 'atoms/app'
   - from 'atoms/stream'
+  - from 'atoms/service'
 - No relative imports.
 - No npm:, jsr:, node:, http:, https:, data:, deno.land, or any package URL.
 - No dynamic import().
@@ -57,6 +58,7 @@ Use these exact shapes. Do not invent helpers or imports.
   import { Atom, createFs, PropertiesOnly } from 'atoms';
   import { createHttpHandler, defineService } from 'atoms/app';
   import { EventLog, Queue, PubSub } from 'atoms/stream'; // only if needed
+  import { callService } from 'atoms/service'; // only if the prompt names another app
 
   class Note extends Atom<Note> {
     static readonly type = 'note'; // optional stable collection name
@@ -117,11 +119,19 @@ ATOMS RULES
 - Use \`update(identity, patch)\` or \`update(identity, fn)\` for read-modify-write.
 - Use \`EventLog\`/\`Queue\`/\`PubSub\` from atoms/stream for append-only events,
   background work, or subscribers. Do not build a fake queue from \`setTimeout\`.
+- To call another atoms-runtime app, use
+  \`await callService('app-name', 'method', args)\` from \`atoms/service\`.
+  Never call \`fetch\` directly. The runtime injects the URL and service token.
 - \`createHttpHandler({ services: [service] })\` gives you \`/health\`, \`/rpc\` and
   \`/mcp\`. Do not add your own router or auth inside the app.
 - Service methods have \`{ description, schema, input, handle }\`; \`schema\` is
   JSON Schema for the input. \`handle(context, input)\` returns JSON data.
 - Use \`RpcError\` from atoms/app only if you need stable error codes.
+- For demo password hashing, prefer
+  \`crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + password))\`
+  over PBKDF2: TS 6/Deno types are strict about \`BufferSource\` with random
+  \`Uint8Array\` values. Say in the README that production should use Argon2 or
+  PBKDF2.
 
 DATA MODELING GUIDANCE
 - Model entities as one atom class per document type.

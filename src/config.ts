@@ -17,12 +17,15 @@ export interface ContainerConfig {
   appPort: number;
   memory: string;
   cpus: string;
+  /** Control plane URL reachable from inside the app container. */
+  runtimeUrl: string;
 }
 
 export interface Config {
   hostname: string;
   port: number;
   token: string;
+  serviceToken: string;
   dataDir: string;
   atomsRef: string;
   maxRepairAttempts: number;
@@ -71,9 +74,10 @@ export function loadConfig(
     hostname: env.HOSTNAME ?? '127.0.0.1',
     port: numberEnv(env, 'PORT', 8787),
     token: env.ATOMS_RUNTIME_TOKEN ?? 'atoms-local-dev',
+    serviceToken: env.ATOMS_SERVICE_TOKEN ?? 'atoms-service-local',
     dataDir: absolutePath(env.DATA_DIR ?? './data'),
     atomsRef: env.ATOMS_REF ??
-      'a57faf2d3a9e5a8e9ea47d1350892284d86b7323',
+      'ffa64f3fdd9a76b92f8879f52edaf9c3a13a417d',
     maxRepairAttempts: numberEnv(env, 'MAX_REPAIR_ATTEMPTS', 2),
     llm: {
       apiUrl: env.LLM_API_URL ??
@@ -92,6 +96,8 @@ export function loadConfig(
       appPort: numberEnv(env, 'APP_PORT', 8000),
       memory: env.APP_MEMORY ?? '256m',
       cpus: env.APP_CPUS ?? '0.5',
+      runtimeUrl: env.CONTAINER_RUNTIME_URL ??
+        'http://host.containers.internal:8787',
     },
   };
 }

@@ -1,0 +1,35 @@
+Build a small resources service on atoms that trusts an auth service.
+
+Auth service is deployed as app "auth-service3" and exposes:
+  validate({ token }) -> { valid, user: { id, username, roles }, expiresAt }
+
+Use:
+  import { callService } from 'atoms/service';
+  const session = await callService('auth-service3', 'validate', { token });
+
+DATA
+- Resource: name (string), ownerId (string), ownerName (string),
+  visibility ('private' | 'shared'), createdAt (Date).
+
+METHODS
+1. listResources({ token }) ->
+   { user: { id, username, roles }, items: Resource[] }
+   - validate the token via auth-service3.
+   - reject when valid is false.
+   - admin sees all resources; regular user sees resources where
+     ownerId == user.id or visibility == 'shared'.
+2. createResource({ token, name, visibility? }) -> Resource
+   - validate the token.
+   - owner is the authenticated user.
+   - visibility defaults to 'private'.
+3. deleteResource({ token, id }) -> { deleted: true }
+   - admin can delete any; a user can delete only their own.
+4. myResources({ token }) -> Resource[]
+   - authenticated user's own resources only.
+
+RULES
+- Never use fetch directly; only callService to auth-service3.
+- Use atoms identity for resource id; do not assign identity.
+- Validate all input; reject unknown fields.
+- No UI. Single service named "app". Use createFs('/data'),
+  createHttpHandler and Deno.serve on port 8000.

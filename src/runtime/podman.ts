@@ -75,6 +75,10 @@ export class CliContainerRuntime implements ContainerRuntime {
       '--cap-drop',
       'ALL',
       '--init',
+      ...Object.entries(options.env ?? {}).flatMap(([key, value]) => [
+        '--env',
+        `${key}=${value}`,
+      ]),
       options.image,
     ]);
 

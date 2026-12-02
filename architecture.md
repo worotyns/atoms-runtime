@@ -74,6 +74,21 @@ ready.
 - stop old version after the new one is healthy,
 - logs.
 
+### Service-to-service calls
+
+Generated apps can import `callService` from `atoms/service`. The runtime
+injects:
+
+```text
+ATOMS_RUNTIME_URL=http://host.containers.internal:8787
+ATOMS_SERVICE_TOKEN=...
+```
+
+The service token grants only `runtime.invoke`, which can call an app method but
+cannot create/deploy apps. The container gets network permission only for its
+own port and the control-plane host. The control plane must bind to `0.0.0.0`
+for Podman containers to reach it.
+
 ### Data
 
 ```text

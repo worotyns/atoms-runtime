@@ -141,11 +141,41 @@ task usage ARGS='{"app":"billing-api"}'
 Returns per-app version count, generated method names (`interfaces`), token
 usage and OpenRouter cost in USD. Usage is stored on each `RuntimeAppVersion`.
 
+## Services talking
+
+Generated apps can call each other:
+
+```ts
+import { callService } from 'atoms/service';
+
+const session = await callService('auth-service3', 'validate', { token });
+```
+
+The runtime injects `ATOMS_RUNTIME_URL` and `ATOMS_SERVICE_TOKEN` into each
+container. The service token can only call `runtime.invoke`, not deploy or
+manage apps. For Podman, set:
+
+```text
+HOSTNAME=0.0.0.0
+CONTAINER_RUNTIME_URL=http://host.containers.internal:8787
+```
+
+The three-service demo is at <http://127.0.0.1:8787/demo>:
+
+```text
+users-service2 -> auth-service3 -> resources-service
+```
+
+See [`demo/README.md`](./demo/README.md).
+
 ## Environment
 
 ```text
-ATOMS_RUNTIME_TOKEN   bearer token for /rpc and /download
+ATOMS_RUNTIME_TOKEN   admin bearer token for /rpc and /download
+ATOMS_SERVICE_TOKEN   app-to-app invoke-only token
+HOSTNAME              0.0.0.0 for Podman service calls, otherwise 127.0.0.1
 PORT                  control plane port, default 8787
+CONTAINER_RUNTIME_URL control-plane URL visible from containers
 DATA_DIR              control and app data root, default ./data
 OPENROUTER_API_KEY    LLM key
 LLM_MODEL             default deepseek/deepseek-v4.1-flash

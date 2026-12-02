@@ -15,6 +15,7 @@ const ALLOWED_IMPORTS = new Set([
   'atoms',
   'atoms/app',
   'atoms/stream',
+  'atoms/service',
 ]);
 
 const ALLOWED_FILES = new Set(['mod.ts', 'README.md']);

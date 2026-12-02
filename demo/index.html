@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>atoms-runtime demo</title>
+    <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0c0e;
+      --panel: #111317;
+      --fg: #d7d7d7;
+      --dim: #777;
+      --line: #26282d;
+      --accent: #9ef01a;
+      --danger: #ff6b6b;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 32px 18px 80px;
+    }
+    h1 {
+      font-size: 18px;
+      margin: 0 0 4px;
+    }
+    h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      color: var(--dim);
+      margin: 28px 0 8px;
+    }
+    .dim {
+      color: var(--dim);
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 14px;
+      margin: 10px 0;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    label {
+      color: var(--dim);
+    }
+    input,
+    select,
+    button {
+      background: #0e1013;
+      color: var(--fg);
+      border: 1px solid var(--line);
+      padding: 7px 9px;
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+      color: var(--accent);
+    }
+    button:hover {
+      border-color: var(--accent);
+    }
+    button.danger {
+      color: var(--danger);
+    }
+    pre {
+      background: #0e1013;
+      border: 1px solid var(--line);
+      padding: 10px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 760px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .status {
+      color: var(--accent);
+    }
+    .err {
+      color: var(--danger);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th,
+    td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 5px 4px;
+      vertical-align: top;
+    }
+    th {
+      color: var(--dim);
+      font-weight: normal;
+    }
+    code {
+      color: var(--accent);
+    }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>atoms-runtime demo</h1>
+      <p class="dim">
+        Three separate services: <code>users-service2</code>,
+        <code>auth-service3</code>, <code>resources-service</code>.
+        Auth calls users. Resources calls auth. The page is a dumb JS client.
+      </p>
+
+      <h2>control plane token</h2>
+      <div class="panel">
+        <div class="row">
+          <label for="control-token">runtime token</label>
+          <input id="control-token" type="password" size="36"
+            placeholder="ATOMS_RUNTIME_TOKEN" autocomplete="off">
+          <button id="save-token">use token</button>
+          <span id="token-state" class="dim">not set</span>
+        </div>
+      </div>
+
+      <div class="grid">
+        <section>
+          <h2>login</h2>
+          <div class="panel">
+            <div class="row">
+              <input id="login-user" placeholder="username" value="alice"
+                autocomplete="username">
+              <input id="login-pass" type="password" placeholder="password"
+                value="secret1" autocomplete="current-password">
+              <button id="login">login</button>
+            </div>
+            <div id="session-state" class="dim"
+              style="margin-top:8px">no session</div>
+            <div class="row" style="margin-top:8px">
+              <button id="load-sessions">sessions</button>
+              <button id="logout" class="danger">logout</button>
+              <button id="logout-all" class="danger">logout all</button>
+            </div>
+          </div>
+
+          <h2>users (admin)</h2>
+          <div class="panel">
+            <div class="row">
+              <button id="load-users">list users</button>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <input id="new-user" placeholder="new username">
+              <input id="new-pass" type="password" placeholder="password">
+              <select id="new-role">
+                <option value="user">user</option>
+                <option value="admin">admin</option>
+              </select>
+              <button id="create-user">create</button>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>resources</h2>
+          <div class="panel">
+            <div class="row">
+              <button id="load-resources">list resources</button>
+              <button id="load-mine">my resources</button>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <input id="res-name" placeholder="resource name">
+              <select id="res-visibility">
+                <option value="private">private</option>
+                <option value="shared">shared</option>
+              </select>
+              <button id="create-resource">create</button>
+            </div>
+          </div>
+
+          <h2>output</h2>
+          <pre id="output">ready.</pre>
+        </section>
+      </div>
+    </main>
+
+    <script>
+    const SESSION_KEY = 'atoms-demo-session';
+    const TOKEN_KEY = 'atoms-demo-control-token';
+    const USERS = 'users-service2';
+    const AUTH = 'auth-service3';
+    const RESOURCES = 'resources-service';
+
+    let session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    let controlToken = localStorage.getItem(TOKEN_KEY) || '';
+
+    const $ = (id) => document.getElementById(id);
+    const out = (value) => {
+      $('output').textContent = typeof value === 'string'
+        ? value
+        : JSON.stringify(value, null, 2);
+    };
+    const fail = (error) => {
+      $('output').textContent = String(error && error.message || error);
+      $('output').className = 'err';
+    };
+
+    async function rpc(method, args) {
+      if (!controlToken) {
+        throw new Error('Set the runtime control-plane token first');
+      }
+      const response = await fetch('/rpc', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${controlToken}`,
+        },
+        body: JSON.stringify({ service: 'runtime', method, args }),
+      });
+      const body = await response.json();
+      if (!body.ok) throw new Error(`${body.error.code}: ${body.error.message}`);
+      return body.result;
+    }
+
+    async function call(app, method, args = {}) {
+      const result = await rpc('call', { app, method, args });
+      return result.result;
+    }
+
+    function setSession(next) {
+      session = next;
+      if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+      else localStorage.removeItem(SESSION_KEY);
+      $('session-state').textContent = next
+        ? `${next.user.username} [${next.user.roles.join(', ')}]`
+        : 'no session';
+    }
+
+    async function requireSession() {
+      if (!session) throw new Error('Login first');
+      return session.token;
+    }
+
+    $('save-token').onclick = () => {
+      controlToken = $('control-token').value.trim();
+      localStorage.setItem(TOKEN_KEY, controlToken);
+      $('token-state').textContent = controlToken ? 'set' : 'not set';
+      out('control-plane token saved');
+    };
+
+    $('login').onclick = async () => {
+      try {
+        const result = await call(AUTH, 'login', {
+          username: $('login-user').value,
+          password: $('login-pass').value,
+        });
+        setSession(result);
+        out(result);
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('logout').onclick = async () => {
+      try {
+        const token = await requireSession();
+        out(await call(AUTH, 'logout', { token }));
+        setSession(null);
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('logout-all').onclick = async () => {
+      try {
+        const current = session;
+        out(await call(AUTH, 'logoutAll', { userId: current.user.id }));
+        setSession(null);
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('load-sessions').onclick = async () => {
+      try {
+        const current = session;
+        if (!current) throw new Error('Login first');
+        out(await call(AUTH, 'sessions', { userId: current.user.id }));
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('load-users').onclick = async () => {
+      try {
+        out(await call(USERS, 'listUsers', {}));
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('create-user').onclick = async () => {
+      try {
+        out(
+          await call(USERS, 'createUser', {
+            username: $('new-user').value,
+            password: $('new-pass').value,
+            roles: [$('new-role').value],
+          }),
+        );
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('load-resources').onclick = async () => {
+      try {
+        const token = await requireSession();
+        out(await call(RESOURCES, 'listResources', { token }));
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('load-mine').onclick = async () => {
+      try {
+        const token = await requireSession();
+        out(await call(RESOURCES, 'myResources', { token }));
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('create-resource').onclick = async () => {
+      try {
+        const token = await requireSession();
+        out(
+          await call(RESOURCES, 'createResource', {
+            token,
+            name: $('res-name').value,
+            visibility: $('res-visibility').value,
+          }),
+        );
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('control-token').value = controlToken;
+    $('token-state').textContent = controlToken ? 'set' : 'not set';
+    $('session-state').textContent = session
+      ? `${session.user.username} [${session.user.roles.join(', ')}]`
+      : 'no session';
+    </script>
+  </body>
+</html>

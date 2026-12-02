@@ -12,6 +12,7 @@ export function renderDenoJson(atomsRef: string): string {
           atoms: `${base}/mod.ts`,
           'atoms/app': `${base}/app/mod.ts`,
           'atoms/stream': `${base}/stream/mod.ts`,
+          'atoms/service': `${base}/service.ts`,
         },
       },
       null,
@@ -32,7 +33,7 @@ RUN deno cache mod.ts
 
 EXPOSE 8000
 
-CMD ["deno", "run", "--allow-net=0.0.0.0:8000", "--allow-read=/data", "--allow-write=/data", "--cached-only", "mod.ts"]
+CMD ["deno", "run", "--allow-net=0.0.0.0:8000,host.containers.internal:8787,host.docker.internal:8787", "--allow-env=ATOMS_RUNTIME_URL,ATOMS_SERVICE_TOKEN", "--allow-read=/data", "--allow-write=/data", "--cached-only", "mod.ts"]
 `;
 }
 

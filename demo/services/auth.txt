@@ -1,0 +1,37 @@
+Build an authentication service on atoms that talks to an existing user service.
+
+IMPORTANT: import { callService } from 'atoms/service'. The user service is
+already deployed as app "users-service2". It exposes:
+  verifyCredentials({ username, password }) ->
+    { user: { id, username, roles }, valid: true }
+
+DATA
+- Session: token (string), userId (string), username (string), roles (string[]),
+  createdAt (Date), expiresAt (Date), revoked (boolean), userAgent? (string).
+
+METHODS
+1. login({ username, password, userAgent? }) ->
+   { token, user, expiresAt }
+   - callService('users-service2', 'verifyCredentials', { username, password }).
+   - create a random token (crypto.randomUUID + random hex).
+   - session TTL 1 hour by default; allow ttlSeconds 60..86400.
+   - multiple sessions per user are allowed.
+   - return the token only on login.
+2. validate({ token }) -> { valid, user: { id, username, roles }, expiresAt }
+   - find the session by token; reject missing, revoked or expired.
+   - callService('users-service2', 'getUser', { id: session.userId }) to get
+     current roles; if missing/inactive reject.
+   - update session roles to current roles.
+3. me({ token }) -> same as validate.
+4. logout({ token }) -> { revoked: true }
+5. logoutAll({ userId }) -> { revoked: number }
+6. sessions({ userId }) -> active sessions without tokens:
+   { id, userId, username, roles, createdAt, expiresAt }
+
+RULES
+- Never return raw tokens from sessions().
+- Use atoms identity for session id; do not assign identity.
+- Do not use fetch directly. Only callService for service-to-service calls.
+- Validate all input; reject unknown fields.
+- No UI. Single service named "app". Use createFs('/data'),
+  createHttpHandler and Deno.serve on port 8000.

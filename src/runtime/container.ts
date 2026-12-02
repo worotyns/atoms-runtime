@@ -10,6 +10,7 @@ export interface RunOptions {
   appPort: number;
   memory: string;
   cpus: string;
+  env?: Record<string, string>;
 }
 
 export interface RunningContainer {

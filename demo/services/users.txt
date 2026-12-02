@@ -1,0 +1,32 @@
+Build a small user-management API on atoms for an internal demo.
+
+DATA
+- User: username (unique string), passwordHash (string), salt (string),
+  roles (string array), active (boolean), createdAt (Date), updatedAt (Date).
+
+METHODS
+1. createUser({ username, password, roles? }) -> User
+   - username 3..60 chars, unique case-insensitively.
+   - password min 6 chars.
+   - Demo only: hash with SHA-256 via crypto.subtle.digest over a random salt
+     plus password. Store base64 hash + salt. Never return passwordHash or salt.
+     The README must say production should use Argon2/PBKDF2.
+   - roles default ['user']; allow only 'user' and 'admin'.
+2. verifyCredentials({ username, password }) ->
+   { user: { id, username, roles }, valid: true }
+   - throw a clear error for unknown/inactive user or wrong password.
+   - still run a hash comparison for unknown users (constant-ish behavior).
+3. getUser({ id }) -> public user { id, username, roles, active, createdAt }
+4. listUsers({}) -> public users[] sorted by username
+5. assignRole({ id, role }) -> public user
+   - idempotent; only 'user' and 'admin'.
+6. changePassword({ id, password }) -> public user
+7. deleteUser({ id }) -> { deleted: true }
+
+RULES
+- passwordHash/salt never leave the service.
+- Use atoms identity for user id. Do not assign identity.
+- Validate all input; reject unknown fields.
+- No UI. Single service named "app". Use createFs('/data'),
+  createHttpHandler and Deno.serve on port 8000.
+- Do not call other services.

@@ -90,8 +90,9 @@ Deno.test('runtime service queues, builds, calls and forks apps', async () => {
       hostname: '127.0.0.1',
       port: 0,
       token: 'test',
+      serviceToken: 'service-test',
       dataDir: directory,
-      atomsRef: 'a57faf2d3a9e5a8e9ea47d1350892284d86b7323',
+      atomsRef: 'ffa64f3fdd9a76b92f8879f52edaf9c3a13a417d',
       maxRepairAttempts: 0,
       llm: {
         apiUrl: 'http://unused',
@@ -107,6 +108,7 @@ Deno.test('runtime service queues, builds, calls and forks apps', async () => {
         appPort: 8000,
         memory: '128m',
         cpus: '0.25',
+        runtimeUrl: 'http://host.containers.internal:8787',
       },
     };
 

@@ -23,8 +23,8 @@
   },
   "imports": {
     "asserts": "https://deno.land/std@0.210.0/assert/mod.ts",
-    "atoms": "https://raw.githubusercontent.com/worotyns/atoms/a57faf2d3a9e5a8e9ea47d1350892284d86b7323/mod.ts",
-    "atoms/app": "https://raw.githubusercontent.com/worotyns/atoms/a57faf2d3a9e5a8e9ea47d1350892284d86b7323/app/mod.ts",
-    "atoms/stream": "https://raw.githubusercontent.com/worotyns/atoms/a57faf2d3a9e5a8e9ea47d1350892284d86b7323/stream/mod.ts"
+    "atoms": "https://raw.githubusercontent.com/worotyns/atoms/ffa64f3fdd9a76b92f8879f52edaf9c3a13a417d/mod.ts",
+    "atoms/app": "https://raw.githubusercontent.com/worotyns/atoms/ffa64f3fdd9a76b92f8879f52edaf9c3a13a417d/app/mod.ts",
+    "atoms/stream": "https://raw.githubusercontent.com/worotyns/atoms/ffa64f3fdd9a76b92f8879f52edaf9c3a13a417d/stream/mod.ts"
   }
 }
