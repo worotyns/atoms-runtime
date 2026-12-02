@@ -63,18 +63,39 @@ cp .env.example .env
 deno task dev
 ```
 
-In another terminal:
+In another terminal, generate a real little shop:
 
 ```sh
-task create NAME=taxcalc PROMPT="Tax calculator for Poland. calculateNet takes net cents and 23/8 percent; calculateGross does the reverse."
+task create NAME=shop PROMPT="E-commerce cart and orders for a tiny shop.
+  Products have sku, name, priceCents and stock. One cart per owner with
+  add/remove. checkout validates stock, decrements it, creates a pending order
+  and clears the cart. Methods: createProduct, listProducts, getProduct,
+  addToCart, removeFromCart, getCart, checkout, payOrder, cancelOrder,
+  listOrders, getOrder. No UI."
 
-task wait APP=taxcalc VERSION=1
+task wait APP=shop VERSION=1
+```
 
-task call APP=taxcalc METHOD=calculateNet ARGS='{"netCents":200000,"rate":23}'
+Use it:
 
-task app APP=taxcalc
-task versions APP=taxcalc
-task usage
+```sh
+task call APP=shop METHOD=createProduct \
+  ARGS='{"sku":"keyboard","name":"Keyboard","priceCents":25000,"stock":5}'
+
+task call APP=shop METHOD=addToCart \
+  ARGS='{"owner":"mati","sku":"keyboard","quantity":2}'
+
+task call APP=shop METHOD=checkout ARGS='{"owner":"mati"}'
+```
+
+You get a normal order back:
+
+```json
+{
+  "totalCents": 50000,
+  "status": "pending",
+  "items": [{ "sku": "keyboard", "quantity": 2 }]
+}
 ```
 
 `create` and `iterate` are asynchronous. They return `status: "queued"`; poll
@@ -104,57 +125,36 @@ Billing v2 result:
 All generated sources are in [`tutorials/`](./tutorials/), with prompts and curl
 examples.
 
-## Full flow: cart -> iterate -> fork -> promote
+## Full flow: use -> iterate -> fork -> promote
 
-This is the workflow the runtime is built for. Start with a cart API:
-
-```sh
-task create NAME=cart PROMPT="E-commerce cart for a tiny shop: products with
-  sku, price and stock; one cart per owner; add/remove items; checkout creates
-  a pending order and decrements stock. No UI."
-
-task wait APP=cart VERSION=1
-```
-
-Use it:
+This is the workflow the runtime is built for. You already have `shop` v1 from
+the quick start. Iterate the running app:
 
 ```sh
-task call APP=cart METHOD=createProduct \
-  ARGS='{"sku":"keyboard","name":"Keyboard","priceCents":25000,"stock":5}'
-
-task call APP=cart METHOD=addToCart \
-  ARGS='{"owner":"mati","sku":"keyboard","quantity":2}'
-
-task call APP=cart METHOD=checkout ARGS='{"owner":"mati"}'
-```
-
-Iterate the running app:
-
-```sh
-task iterate APP=cart PROMPT="Add discount codes: a code gives a percentage
+task iterate APP=shop PROMPT="Add discount codes: a code gives a percentage
   off the cart. Keep all existing methods and data."
 
-task wait APP=cart VERSION=2
-task call APP=cart METHOD=applyDiscount \
+task wait APP=shop VERSION=2
+task call APP=shop METHOD=applyDiscount \
   ARGS='{"owner":"mati","code":"WELCOME10"}'
 ```
 
-Test the next idea on production-like data, without touching production:
+Now test the next idea on production-like data, without touching production:
 
 ```sh
-task fork APP=cart NAME=cart-v3 FROM=2 DATA=copy
+task fork APP=shop NAME=shop-v3 FROM=2 DATA=copy
 
-task iterate APP=cart-v3 PROMPT="Add stock reservations with a 15 minute TTL.
+task iterate APP=shop-v3 PROMPT="Add stock reservations with a 15 minute TTL.
   Keep existing methods."
-task wait APP=cart-v3 VERSION=3
+task wait APP=shop-v3 VERSION=3
 ```
 
 Promote only the code. Main data stays main data:
 
 ```sh
-task promote APP=cart FORK=cart-v3
-task wait APP=cart VERSION=3
-task switch APP=cart VERSION=3
+task promote APP=shop FORK=shop-v3
+task wait APP=shop VERSION=3
+task switch APP=shop VERSION=3
 ```
 
 The old version remains callable and rollbackable. The fork keeps its test data
@@ -216,18 +216,18 @@ A fork is an isolated sandbox app with explicit data policy:
 
 ```sh
 # copy current data into a sandbox
-task fork APP=taxcalc NAME=taxcalc-v2 FROM=1 DATA=copy
+task fork APP=shop NAME=shop-v3 FROM=2 DATA=copy
 
 # test the fork like any other app
-task iterate APP=taxcalc-v2 PROMPT="..."
-task wait APP=taxcalc-v2 VERSION=2
+task iterate APP=shop-v3 PROMPT="..."
+task wait APP=shop-v3 VERSION=3
 
 # promote code only; production data stays production data
-task promote APP=taxcalc FORK=taxcalc-v2
-task wait APP=taxcalc VERSION=2
+task promote APP=shop FORK=shop-v3
+task wait APP=shop VERSION=3
 
 # switch active version explicitly
-task switch APP=taxcalc VERSION=2
+task switch APP=shop VERSION=3
 ```
 
 `DATA` can be `copy`, `empty` or `none`. `promote` copies the fork’s code into
