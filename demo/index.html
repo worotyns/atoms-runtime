@@ -174,6 +174,20 @@
               </select>
               <button id="create-user">create</button>
             </div>
+            <div class="row" style="margin-top:8px">
+              <input id="target-user-id" placeholder="user id" size="18">
+              <select id="target-role">
+                <option value="user">user</option>
+                <option value="admin">admin</option>
+              </select>
+              <button id="assign-role">assign role</button>
+              <button id="delete-user" class="danger">delete</button>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <input id="target-pass" type="password"
+                placeholder="new password">
+              <button id="change-pass">change password</button>
+            </div>
           </div>
         </section>
 
@@ -322,6 +336,44 @@
             username: $('new-user').value,
             password: $('new-pass').value,
             roles: [$('new-role').value],
+          }),
+        );
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('assign-role').onclick = async () => {
+      try {
+        out(
+          await call(USERS, 'assignRole', {
+            id: $('target-user-id').value,
+            role: $('target-role').value,
+          }),
+        );
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('change-pass').onclick = async () => {
+      try {
+        out(
+          await call(USERS, 'changePassword', {
+            id: $('target-user-id').value,
+            password: $('target-pass').value,
+          }),
+        );
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    $('delete-user').onclick = async () => {
+      try {
+        out(
+          await call(USERS, 'deleteUser', {
+            id: $('target-user-id').value,
           }),
         );
       } catch (error) {
